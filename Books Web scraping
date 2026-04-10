@@ -1,0 +1,84 @@
+import undetected_chromedriver as uc
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
+from selenium_stealth import stealth
+import pandas as pd
+import time, random
+
+# ── 1. Launch stealth browser ──────────────────────────────────────────────
+options = uc.ChromeOptions()
+options.add_argument("--no-sandbox")
+options.add_argument("--disable-blink-features=AutomationControlled")
+# options.add_argument("--headless")  # Avoid headless; easier to detect
+
+driver = uc.Chrome(options=options)
+
+# Apply stealth patches (spoof navigator, plugins, languages, etc.)
+stealth(driver,
+    languages=["en-US", "en"],
+    vendor="Google Inc.",
+    platform="Win32",
+    webgl_vendor="Intel Inc.",
+    renderer="Intel Iris OpenGL Engine",
+    fix_hairline=True,
+)
+
+# ── 2. Rotate User-Agent (optional) ────────────────────────────────────────
+user_agents = [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/119.0.0.0 Safari/537.36",
+]
+
+# ── 3. Navigate to target site ─────────────────────────────────────────────
+url = "https://books.toscrape.com"  # Example: a legal scraping practice site
+driver.get(url)
+
+# Human-like random delay
+time.sleep(random.uniform(2, 4))
+
+# ── 4. Scrape data with pagination ─────────────────────────────────────────
+all_books = []
+page = 1
+
+while True:
+    print(f"Scraping page {page}...")
+
+    # Wait for content to load
+    WebDriverWait(driver, 10).until(
+        EC.presence_of_all_elements_located((By.CLASS_NAME, "product_pod"))
+    )
+
+    books = driver.find_elements(By.CLASS_NAME, "product_pod")
+
+    for book in books:
+        title = book.find_element(By.TAG_NAME, "h3").find_element(By.TAG_NAME, "a").get_attribute("title")
+        price = book.find_element(By.CLASS_NAME, "price_color").text
+        rating = book.find_element(By.CSS_SELECTOR, "p.star-rating").get_attribute("class").split()[-1]
+        availability = book.find_element(By.CLASS_NAME, "availability").text.strip()
+
+        all_books.append({
+            "Title": title,
+            "Price": price,
+            "Rating": rating,
+            "Availability": availability
+        })
+
+    # Random delay between pages (mimics human behavior)
+    time.sleep(random.uniform(1.5, 3.5))
+
+    # Try to go to next page
+    try:
+        next_btn = driver.find_element(By.CLASS_NAME, "next")
+        next_btn.find_element(By.TAG_NAME, "a").click()
+        page += 1
+    except:
+        print("No more pages.")
+        break
+
+driver.quit()
+
+# ── 5. Export to Excel spreadsheet ─────────────────────────────────────────
+df = pd.DataFrame(all_books)
+df.to_excel("scraped_books.xlsx", index=False, engine="openpyxl")
+print(f"✅ Exported {len(df)} records to scraped_books.xlsx")
